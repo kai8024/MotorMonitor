@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Panel local de telemetría para un motor instrumentado con ESP32.">
+  <meta name="color-scheme" content="dark">
+  <title>Motor Monitor · Telemetría ESP32</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Motor<span class="brand-accent">Monitor</span></span></div>
+      <div class="top-actions">
+        <span class="connection" id="connection" role="status"><span class="dot"></span><span id="connection-label">Cargando</span></span>
+        <button class="button quiet" type="button" id="demo-button">Modo demo</button>
+        <button class="button primary" type="button" id="serial-button"><span class="usb-icon" aria-hidden="true"></span><span id="serial-label">Conectar ESP32</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <div class="eyebrow"><span class="eyebrow-line"></span> TELEMETRÍA ESP32</div>
+        <h1 id="page-title">Panel del motor</h1>
+        <p>Monitoreo de condición en tiempo real</p>
+      </div>
+      <div class="timestamp">
+        <span>Última lectura</span>
+        <strong id="last-reading">—</strong>
+      </div>
+    </section>
+    <div class="notice" id="notice"><span class="dot" aria-hidden="true"></span><span id="notice-text">Preparando el panel.</span></div>
+    <p class="feedback" id="feedback" role="status" hidden></p>
+    <section class="panel scenario" id="demo-scenarios" aria-labelledby="scenario-title" hidden>
+      <div class="panel-heading">
+        <div>
+          <h2 id="scenario-title">Simulador de fallas</h2>
+          <p>Ajusta cada variable por separado para combinar fallas en el mismo aviso de Telegram.</p>
+        </div>
+        <div class="scenario-actions">
+          <button class="button quiet" id="reset-demo" type="button">Todos a normal</button>
+          <button class="button danger" id="alert-demo" type="button">Todos a alerta</button>
+        </div>
+      </div>
+      <div class="scenario-grid" id="scenario-controls"></div>
+    </section>
+    <section class="metrics" aria-label="Lecturas del motor">
+      <article class="metric temp">
+        <div class="metric-head"><span class="metric-icon thermometer" aria-hidden="true"><i></i></span><h2>Temperatura</h2></div>
+        <div class="measurement"><strong id="temperature-value">—</strong><span>°C</span></div>
+        <div class="metric-bottom"><span>DS18B20</span><span class="badge" id="temperature-badge">Sin datos</span></div>
+      </article>
+      <article class="metric vib">
+        <div class="metric-head"><span class="metric-icon vibration" aria-hidden="true"></span><h2>Vibración</h2></div>
+        <div class="measurement"><strong id="vibration-value">—</strong><span>g</span></div>
+        <div class="metric-bottom"><span>MPU9250 · RMS</span><span class="badge" id="vibration-badge">Sin datos</span></div>
+      </article>
+    </section>
+
+    <div class="workspace" id="monitor-workspace">
+      <section class="panel history" aria-labelledby="history-title">
+        <div class="panel-heading">
+          <div><h2 id="history-title">Histórico de mediciones</h2><p id="history-caption">Lecturas en el intervalo seleccionado</p></div>
+          <label class="range-label"><span class="sr-only">Intervalo del histórico</span>
+            <select id="range">
+              <option value="60000">Último minuto</option>
+              <option value="300000">Últimos 5 min</option>
+              <option value="3600000">Última hora</option>
+              <option value="86400000">Últimas 24 h</option>
+            </select>
+          </label>
+        </div>
+        <div class="metric-selector" role="group" aria-label="Variable del gráfico">
+          <button type="button" data-metric="all" aria-pressed="false">Todas</button>
+          <button type="button" data-metric="temperature" aria-pressed="true">Temperatura</button>
+          <button type="button" data-metric="vibration" aria-pressed="false">Vibración</button>
+        </div>
+        <div id="single-chart">
+          <div class="chart-area" id="chart-area">
+            <canvas id="chart" role="img" aria-label="Gráfico histórico de temperatura"></canvas>
+            <div id="chart-empty" class="chart-empty" hidden></div>
+            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+          <div class="chart-foot"><span class="legend" id="chart-legend"><span class="legend-line"></span><span id="legend-label">Temperatura (°C)</span></span><span class="legend threshold" id="threshold-legend"><span class="legend-line"></span><span id="threshold-label">Alerta ≥ 32 °C</span></span><span class="range-stats" id="range-stats">—</span></div>
+        </div>
+        <div class="all-charts" id="all-charts" aria-label="Gráficas de todas las variables" hidden></div>
+      </section>
+      <section class="panel states" aria-labelledby="state-title">
+        <div class="panel-heading"><div><h2 id="state-title">Estado operativo</h2><p>Umbrales del prototipo</p></div></div>
+        <div class="overall" id="overall" data-tone="neutral">
+          <span class="overall-icon" aria-hidden="true"></span>
+          <div><strong id="overall-label">Sin datos</strong><p id="overall-detail">Esperando mediciones.</p></div>
+        </div>
+        <div class="state-list">
+          <div class="state-row"><div><strong>Temperatura</strong><p id="temperature-rule">Alerta &lt; 0 o ≥ 32 °C</p></div><span class="badge" id="thermal-state">Sin datos</span></div>
+          <div class="state-row"><div><strong>Vibración</strong><p id="vibration-rule">Alerta &lt; 0 o ≥ 3,00 g</p></div><span class="badge" id="vibration-state">Sin datos</span></div>
+        </div>
+        <form id="alert-limits" class="limits-form">
+          <h3>Límites de alerta</h3>
+          <fieldset>
+            <legend>Temperatura (°C)</legend>
+            <label>Mínimo <input name="temperature-min" type="number" min="-55" max="125" step="any" required></label>
+            <label>Máximo <input name="temperature-max" type="number" min="-55" max="125" step="any" required></label>
+          </fieldset>
+          <fieldset>
+            <legend>Vibración (g)</legend>
+            <label>Mínimo <input name="vibration-min" type="number" min="0" max="1000" step="any" required></label>
+            <label>Máximo <input name="vibration-max" type="number" min="0" max="1000" step="any" required></label>
+          </fieldset>
+          <button class="button" type="submit">Guardar límites</button>
+          <p id="limits-status" role="status"></p>
+        </form>
+      </section>
+    </div>
+
+    <section class="panel alerts" aria-labelledby="alerts-title">
+      <div class="panel-heading">
+        <div><h2 id="alerts-title">Eventos de alerta</h2><p id="alerts-source">Cambios de estado durante esta sesión</p></div>
+      </div>
+      <p id="alert-announcement" class="sr-only" role="status"></p>
+      <p class="alerts-empty" id="alerts-empty">Todavía no hay eventos en la sesión.</p>
+      <ul class="alert-list" id="alert-list"></ul>
+      <div class="notification">
+        <p id="telegram-status" role="status"><strong>Telegram automático</strong><span id="telegram-status-detail">Comprobando configuración…</span></p>
+        <button class="button quiet" id="telegram-test" type="button" hidden>Enviar mensaje de prueba</button>
+      </div>
+    </section>
+
+    <section class="panel records" aria-labelledby="records-title">
+      <div class="panel-heading">
+        <div><h2 id="records-title">Registro de lecturas</h2><p>Últimas muestras del intervalo activo</p></div>
+        <button class="button quiet export" id="export-button" type="button" disabled><span class="download-icon" aria-hidden="true"></span> Exportar CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Hora de recepción</th><th scope="col">Temperatura (°C)</th><th scope="col">Vibración (g)</th><th scope="col">Condición</th></tr></thead>
+          <tbody id="records-body"><tr><td colspan="4">Todavía no hay lecturas.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <footer><span>Motor Monitor</span><span>USB serial · 9600 baudios</span></footer>
+  </main>
+</body>
+</html>
